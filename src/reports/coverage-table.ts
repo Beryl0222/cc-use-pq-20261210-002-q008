@@ -1,5 +1,6 @@
 import { lex } from "../training/fields.js";
 import { joinWindows,overlap,type Window } from "../training/policy.js";
+import { evidenceAt } from "../training/moves.js";
 import type { Inspection } from "./inspect.js";
 
 function width(rows:Window[]) {
@@ -18,11 +19,11 @@ export function table(view:Inspection) {
       proof.set(lane,spans);
     }
     const summary=view.rules.stations.find(station=>station.id===row.station)!;
+    const located=evidenceAt(view.book.moves,view.audit.decisions,row.station);
     const channels=summary.channels.map(channel=>{
-      const recorded=view.audit.decisions.filter(decision=>decision.row.channel===channel.id &&
-        decision.row.station===row.station && decision.status==="eligible")
-        .flatMap(decision=>{
-          const result=overlap(decision.row,scope);
+      const recorded=located.filter(item=>item.channel===channel.id &&
+        item.decision.status==="eligible").flatMap(item=>{
+          const result=overlap(item,scope);
           return result?[result]:[];
         });
       return {channel:channel.id,approvedWidth:width(recorded),selectedWidth:width(proof.get(channel.id)??[])};

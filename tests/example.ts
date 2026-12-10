@@ -42,6 +42,15 @@ export function cancel(kind:string,name:string,station:string,revision=2) {
   return ["CANCEL",name,String(revision),station,kind,"更正交接"];
 }
 
+export function move(name:string,from:string,to:string,toChannel:string,device:string,
+  effect:number,carries:string[],side:"out"|"take"="out",revision=1,note="纸山教具搬运") {
+  return ["MOVE",name,String(revision),from,to,toChannel,device,String(effect),side,carries.join(","),note];
+}
+
+export function confirmMove(name:string,order:string[],station:string,side:"out"|"take",revision=1) {
+  return ["CONFIRM",name,String(revision),station,order[1],order[2],side,digest(render(order))];
+}
+
 export function sheet(publisher:string,code:string,minute:number,rows:string[][]) {
   return pack({publisher,code,minute},rows);
 }

@@ -1,6 +1,6 @@
-import type { Decision } from "../training/approval.js";
 import { lex } from "../training/fields.js";
 import { joinWindows,overlap,type Station,type Window } from "../training/policy.js";
+import { evidenceAt,type StationEvidence } from "../training/moves.js";
 import type { Inspection } from "./inspect.js";
 
 interface PairChoice {
@@ -17,15 +17,15 @@ function teams(view:Inspection) {
   return new Map(view.rules.publishers.map(row=>[row.id,row.team]));
 }
 
-function relevant(view:Inspection,station:Station,span:Window) {
-  return view.audit.decisions.filter(row=>row.row.station===station.id &&
-    row.status==="eligible" && overlap(row.row,span));
+function relevant(view:Inspection,station:Station,span:Window):StationEvidence[] {
+  return evidenceAt(view.book.moves,view.audit.decisions,station.id)
+    .filter(row=>row.decision.status==="eligible" && overlap(row,span));
 }
 
-function bounds(entries:Decision[],span:Window) {
+function bounds(entries:StationEvidence[],span:Window) {
   const marks=new Set([span.start,span.end]);
   for (const entry of entries) {
-    const clipped=overlap(entry.row,span)!;
+    const clipped=overlap(entry,span)!;
     marks.add(clipped.start);
     marks.add(clipped.end);
   }
@@ -52,8 +52,8 @@ function inspectStation(view:Inspection,station:Station,span:Window) {
   const segments:Detail[]=[];
   for (let i=1;i<points.length;i++) {
     const start=points[i-1],end=points[i];
-    const available=new Set(rows.filter(row=>row.row.start<=start&&row.row.end>=end)
-      .map(row=>row.row.channel));
+    const available=new Set(rows.filter(row=>row.start<=start&&row.end>=end)
+      .map(row=>row.channel));
     const choices=countChoices(station,available,publishers);
     const noOptionAfterLoss=[...available].filter(lane=>
       choices.length>0 && choices.every(row=>row.lanes.includes(lane))).sort(lex);

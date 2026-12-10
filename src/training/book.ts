@@ -1,7 +1,8 @@
 import { lex,unique } from "./fields.js";
 import type { Bundle,Document,Evidence } from "../wire/bundles.js";
-import { parseEntry,subject,type Exercise,type Located,type Review } from "./entries.js";
+import { parseEntry,subject,type Confirmation,type Exercise,type Located,type Review,type Transfer } from "./entries.js";
 import type { Publisher,Rules } from "./policy.js";
+import { settleMoves } from "./moves.js";
 
 export interface Disposition {
   file:string;
@@ -73,6 +74,19 @@ export interface Decision {
 function permitted(row:Located,rules:Rules,issuer:Publisher) {
   const place=rules.stations.find(station=>station.id===row.station);
   if (!place || !issuer.stations.includes(place.id)) return "outside station scope";
+  if (row.kind==="move") {
+    const destination=rules.stations.find(station=>station.id===row.target);
+    if (!destination) return "unknown target station";
+    if (!issuer.stations.includes(destination.id)) return "publisher cannot confirm both stations";
+    const source=rules.stations.find(station=>station.id===row.station);
+    if (!source || !source.channels.some(channel=>channel.id===row.device)) return "unknown device channel";
+    if (!destination.channels.some(channel=>channel.id===row.targetChannel)) return "unknown target channel";
+    if (row.side==="out" && issuer.role!=="observer") return "not a transfer publisher";
+    return null;
+  }
+  if (row.kind==="confirm") {
+    return null;
+  }
   if (row.kind==="trial") {
     const assigned=place.channels.find(channel=>channel.id===row.channel);
     if (!assigned || assigned.observer!==issuer.id || issuer.role!=="observer") {
@@ -108,14 +122,19 @@ function qualified(rules:Rules,bundles:Bundle[]) {
   }
   rows.sort((a,b)=>a.minute-b.minute||a.revision-b.revision||lex(subject(a),subject(b))||
     lex(a.origin.file,b.origin.file)||a.origin.from-b.origin.from);
-  return {rows,invalid};
+  return {
+    rows,
+    journal:rows.filter(row=>row.kind!=="move" && row.kind!=="confirm"),
+    transfers:rows.filter((row):row is Located<Transfer|Confirmation>=>row.kind==="move"||row.kind==="confirm"),
+    invalid,
+  };
 }
 
 function versionSlot(row: Located) {
   return [row.minute,subject(row),row.revision].join("/");
 }
 
-class History {
+export class History {
   private readonly current=new Map<string,Current>();
   private readonly simultaneous=new Map<string,Set<string>>();
   readonly decisions:Decision[]=[];
@@ -156,12 +175,18 @@ class History {
     }
     return {trials,evaluations};
   }
+
+  lookup(ref:string) {
+    return this.current.get(ref);
+  }
 }
 
 export function replay(rules:Rules,sources:Document[],until:number) {
   const {results,chosen,loose}=collect(sources,rules,until);
-  const {rows,invalid}=qualified(rules,chosen);
-  const history=new History(rows);
-  return { ...history.open(),sources:results,loose,decisions:[...invalid,...history.decisions] };
+  const {journal,transfers,invalid}=qualified(rules,chosen);
+  const history=new History(journal);
+  const moves=settleMoves(rules,transfers,history);
+  return { ...history.open(),moves,sources:results,loose,
+    decisions:[...invalid,...moves.decisions,...history.decisions] };
 }
 export type Book=ReturnType<typeof replay>;

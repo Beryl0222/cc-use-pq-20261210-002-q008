@@ -1,6 +1,7 @@
 import type { Decision } from "./approval.js";
 import { lex } from "./fields.js";
 import { gaps,joinWindows,overlap,type Channel,type Rules,type Station,type Window } from "./policy.js";
+import { evidenceAt,type MoveLedger,type StationEvidence } from "./moves.js";
 
 interface Candidate {
   channel:Channel;
@@ -21,16 +22,17 @@ export interface StationView {
   limited:{channel:string;eligible:number}[];
 }
 
-function usableAt(row:Decision,slot:Window) {
-  return row.status==="eligible" && row.row.start<=slot.start && row.row.end>=slot.end;
+function usableAt(view:StationEvidence,slot:Window) {
+  return view.decision.status==="eligible" && view.start<=slot.start && view.end>=slot.end;
 }
 
-function candidates(station:Station,rows:Decision[],slot:Window,team:ReadonlyMap<string,string>): Candidate[] {
+function candidates(station:Station,rows:StationEvidence[],slot:Window,team:ReadonlyMap<string,string>): Candidate[] {
   const eligible=rows.filter(row=>usableAt(row,slot));
   const result:Candidate[]=[];
   for (const channel of station.channels) {
-    const trials=eligible.filter(row=>row.row.channel===channel.id);
-    if (trials.length) result.push({channel,trial:trials[0],team:team.get(channel.observer)!});
+    const trials=eligible.filter(row=>row.channel===channel.id);
+    if (trials.length) result.push({channel,trial:trials[0].decision,
+      team:team.get(channel.observer)!});
   }
   return result;
 }
@@ -51,13 +53,18 @@ function touching(a:Pair,b:Pair) {
     a.trials[0]===b.trials[0] && a.trials[1]===b.trials[1];
 }
 
-export function stationCoverage(rules:Rules,station:Station,decisions:Decision[],span:Window):StationView {
-  const relevant=decisions.filter(row=>row.row.station===station.id && overlap(row.row,span));
-  const eligible=relevant.filter(row=>row.status==="eligible");
+export function stationCoverage(rules:Rules,station:Station,decisions:Decision[],span:Window,
+  ledger?:MoveLedger):StationView {
+  const located=ledger ? evidenceAt(ledger,decisions,station.id) :
+    decisions.filter(row=>row.row.station===station.id).map(row=>({
+      start:row.row.start,end:row.row.end,decision:row,key:station.id+"/"+row.row.name,
+      station:station.id,channel:row.row.channel,relocated:null}));
+  const relevant=located.filter(row=>overlap(row,span));
+  const eligible=relevant.filter(row=>row.decision.status==="eligible");
   const team=new Map(rules.publishers.map(row=>[row.id,row.team]));
   const edges=new Set([span.start,span.end]);
   for (const item of eligible) {
-    const clipped=overlap(item.row,span)!;
+    const clipped=overlap(item,span)!;
     edges.add(clipped.start);
     edges.add(clipped.end);
   }
@@ -73,7 +80,8 @@ export function stationCoverage(rules:Rules,station:Station,decisions:Decision[]
   }
   const intervals=joinWindows(pairs.map(({start,end})=>({start,end})));
   return {station:station.id,intervals,pairs,missing:gaps(span,intervals),
-    limited:station.channels.map(row=>({channel:row.id,eligible:eligible.filter(x=>x.row.channel===row.id).length}))};
+    limited:station.channels.map(row=>({channel:row.id,
+      eligible:eligible.filter(x=>x.channel===row.id).length}))};
 }
 
 function common(a:Window[],b:Window[]) {

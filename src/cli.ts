@@ -9,6 +9,7 @@ import { calendar } from "./reports/calendar.js";
 import { queue,receipt } from "./reports/handoff.js";
 import { continuity } from "./reports/continuity.js";
 import { table } from "./reports/coverage-table.js";
+import { moves } from "./reports/moves.js";
 import { int } from "./training/fields.js";
 
 const schema={
@@ -18,7 +19,7 @@ const schema={
   station:{type:"string"},ref:{type:"string"},archive:{type:"string"},prior:{type:"string"},out:{type:"string"},
 } as const;
 type Choices=Partial<Record<keyof typeof schema,string>>;
-const operations=["preview","station","trace","issue","verify","original","compare","reserves","queue","receipt","calendar","continuity","table"];
+const operations=["preview","station","trace","issue","verify","original","compare","reserves","queue","receipt","calendar","continuity","table","moves"];
 
 function required(args:Choices,key:keyof Choices) {
   const value=args[key];
@@ -86,6 +87,10 @@ export async function start(input:string[]) {
   }
   if (operation==="table") {
     print(table(view));
+    return 0;
+  }
+  if (operation==="moves") {
+    print(moves(view));
     return 0;
   }
   const result=issue(view,required(values,"name"));
